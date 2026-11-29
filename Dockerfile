@@ -1,4 +1,4 @@
-FROM maven:3.9.16-amazoncorretto-25-debian
+FROM maven:3.10-amazoncorretto-25-debian
 
 # add debian packages
 WORKDIR /tmp
@@ -29,7 +29,7 @@ COPY --chown=spring:spring config ./config
 RUN --mount=type=cache,target=/user/spring/.m2,uid=100,gid=102 mvn -B clean package -DskipTests
 
 # Set the default active profile
-ENV SPRING_PROFILES_ACTIVE=prod
+ENV SPRING_PROFILES_ACTIVE=docker
 
 # Expose the port on which the app runs
 EXPOSE 8080
