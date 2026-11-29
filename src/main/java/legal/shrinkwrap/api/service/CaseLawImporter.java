@@ -14,9 +14,7 @@ import org.apache.commons.io.IOUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Limit;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
@@ -33,10 +31,8 @@ import java.time.Year;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Collection;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
@@ -207,8 +203,6 @@ public class CaseLawImporter {
         final int pageSize = 100;
         //end of the daily time window, taken once so that a run reaching into the next day also stops
         final LocalDateTime deadline = LocalDateTime.of(LocalDate.now(), LocalTime.of(23, 50));
-        //cases already tried in this run - a failing case stays in the query result and would be retried endlessly
-        final Set<Long> attemptedCaseIds = new HashSet<>();
         AtomicInteger createdSummaries = new AtomicInteger(0);
         AtomicInteger failedSummaries = new AtomicInteger(0);
 
@@ -239,27 +233,16 @@ public class CaseLawImporter {
         };
 
         boolean shouldStop = false;
-        int pageNumber = 0;
         int processedPages = 0;
-        Page<CaseLawEntity> page = findCaseLawWithoutSummary(courts, pageNumber, pageSize);
+        //each page continues after the highest id of the previous one, so cases without a summary
+        //afterwards (too short, failed) are not read again in this run
+        long lastId = 0L;
+        List<CaseLawEntity> caseLaws = caseLawRepository.findCaseLawWithoutSummaryAfter(lastId, courts, Limit.of(pageSize));
 
         log.info("Starting summary generation for courts {}, {} cases without summary, {} results per page",
-                courts, page.getTotalElements(), pageSize);
+                courts, caseLawRepository.countCaseLawWithoutSummary(courts), pageSize);
 
-        while (!shouldStop && page.hasContent()) {
-            List<CaseLawEntity> caseLaws = page.getContent().stream()
-                    .filter(caseLaw -> attemptedCaseIds.add(caseLaw.getId()))
-                    .toList();
-
-            if (caseLaws.isEmpty()) {
-                //this page only holds cases that already failed in this run, so continue with the next one
-                log.warn("All {} results of page {} already failed in this run, continuing with page {}",
-                        page.getNumberOfElements(), pageNumber, pageNumber + 1);
-                pageNumber++;
-                page = findCaseLawWithoutSummary(courts, pageNumber, pageSize);
-                continue;
-            }
-
+        while (!shouldStop && !caseLaws.isEmpty()) {
             //execute at most maxParallel at once
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 var completionService = new ExecutorCompletionService<Boolean>(executor);
@@ -302,21 +285,17 @@ public class CaseLawImporter {
                 }
             }
 
+            lastId = caseLaws.getLast().getId();
+            log.info("Page {} finished, {} results processed up to id {}, {} summaries created and {} failed in this run",
+                    processedPages, caseLaws.size(), lastId, createdSummaries.get(), failedSummaries.get());
             processedPages++;
-            log.info("Page {} finished, {} of its {} results processed, {} summaries created and {} failed in this run",
-                    pageNumber, caseLaws.size(), page.getNumberOfElements(), createdSummaries.get(), failedSummaries.get());
 
             if (!shouldStop) {
-                page = findCaseLawWithoutSummary(courts, pageNumber, pageSize);
+                caseLaws = caseLawRepository.findCaseLawWithoutSummaryAfter(lastId, courts, Limit.of(pageSize));
             }
         }
 
         log.info("Summary generation finished, {} summaries created, {} failed, {} pages processed, {} cases without summary left",
                 createdSummaries.get(), failedSummaries.get(), processedPages, caseLawRepository.countCaseLawWithoutSummary(courts));
-    }
-
-    private Page<CaseLawEntity> findCaseLawWithoutSummary(Collection<String> courts, int pageNumber, int pageSize) {
-        return caseLawRepository.findCaseLawWithoutSummary(
-                PageRequest.of(pageNumber, pageSize, Sort.by(Sort.Direction.ASC, "id")), courts);
     }
 }
