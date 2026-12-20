@@ -16,5 +16,8 @@ public class CaseLawResponseDto {
     CaselawSummaryCivilCase summary;
     CaseLawSummaryPromptsDto prompts;
     CaseLawMetadataDto metadata;
+    /** The summary is only a placeholder, as the AI could not be reached - such an answer must not be cached. */
+    @JsonIgnore
+    boolean summaryUnavailable;
 }
 

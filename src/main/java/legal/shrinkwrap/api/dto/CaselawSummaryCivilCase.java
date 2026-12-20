@@ -14,6 +14,8 @@ import java.util.List;
 @Setter
 @ToString
 public class CaselawSummaryCivilCase {
+    public static final String UNAVAILABLE_TITLE = "Zusammenfassung derzeit nicht verfügbar";
+
     @JsonProperty(required = true)
     String art;
     @JsonAlias("eugh_vorlage")
@@ -48,4 +50,28 @@ public class CaselawSummaryCivilCase {
     List<String> wichtige_normen;
     List<String> hauptrechtsgebiete;
     List<String> unterrechtsgebiete;
+
+    /** An empty summary that says so in all of its titles, for when the AI cannot create one right now. */
+    public static CaselawSummaryCivilCase unavailable() {
+        CaselawSummaryCivilCase summary = new CaselawSummaryCivilCase();
+        summary.zeitungstitel_boulevard = UNAVAILABLE_TITLE;
+        summary.zeitungstitel_oeffentlich = UNAVAILABLE_TITLE;
+        summary.zeitungstitel_rechtszeitschrift = UNAVAILABLE_TITLE;
+        summary.art = "";
+        summary.ausgang = "";
+        summary.rechtsmittel = "";
+        summary.verfahrensart = "";
+        summary.sachverhalt = "";
+        summary.begehren = "";
+        summary.gegenvorbringen = "";
+        summary.berufende_partei = "";
+        summary.entscheidung_gericht = "";
+        summary.zusammenfassung_3_saetze = "";
+        summary.zusammenfassung_3_absaetze = List.of();
+        summary.schlussfolgerungen = List.of();
+        summary.wichtige_normen = List.of();
+        summary.hauptrechtsgebiete = List.of();
+        summary.unterrechtsgebiete = List.of();
+        return summary;
+    }
 }

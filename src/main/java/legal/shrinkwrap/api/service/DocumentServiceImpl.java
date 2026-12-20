@@ -2,6 +2,7 @@ package legal.shrinkwrap.api.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.openai.errors.RateLimitException;
 import legal.shrinkwrap.api.adapter.HtmlDownloadService;
 import legal.shrinkwrap.api.adapter.ris.RisSearchParameterCaseLaw;
 import legal.shrinkwrap.api.adapter.ris.RisSoapAdapter;
@@ -111,11 +112,15 @@ public class DocumentServiceImpl implements DocumentService {
             caseLawEntity = dbEntity.get();
         }
 
-        return getDocumentForEntity(caseLawEntity, requestDto.includePrompts() != null ? requestDto.includePrompts() : false);
+        return getDocumentForEntity(caseLawEntity, requestDto.includePrompts() != null ? requestDto.includePrompts() : false, true);
     }
 
     @Override
     public CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts) {
+        return getDocumentForEntity(caseLawEntity, includePrompts, false);
+    }
+
+    private CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts, boolean placeholderOnRateLimit) {
         CaseLawResponseDto ret = new CaseLawResponseDto();
         CaseLawMetadataDto metadata = new CaseLawMetadataDto();
         metadata.setUrl(caseLawEntity.getUrl());
@@ -180,7 +185,19 @@ public class DocumentServiceImpl implements DocumentService {
                             caseLawEntity.getApplicationType().equalsIgnoreCase("dsk") ||
                             caseLawEntity.getApplicationType().equalsIgnoreCase(RisCourt.BVwG.toString()) ||
                             caseLawEntity.getApplicationType().equalsIgnoreCase(RisCourt.LVwG.toString()))) {
-                CaselawAnalyzerService.SummaryAnalysis o = this.analyzeCivilCaseLaw(caseLawEntity, textEntity.get());
+                CaselawAnalyzerService.SummaryAnalysis o;
+                try {
+                    o = this.analyzeCivilCaseLaw(caseLawEntity, textEntity.get());
+                } catch (RateLimitException e) {
+                    if (!placeholderOnRateLimit) {
+                        throw e;
+                    }
+                    log.error("No summary for {}, AI answered {}", caseLawEntity.getDocNumber(), e.getMessage());
+                    ret.setSummaryType("civilCase");
+                    ret.setSummary(CaselawSummaryCivilCase.unavailable());
+                    ret.setSummaryUnavailable(true);
+                    return ret;
+                }
                 if (o != null) {
                     CaseLawAnalysisEntity analysisEntity = new CaseLawAnalysisEntity();
                     if (identicalCaseLawEntity != null) {
@@ -327,6 +344,7 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     public boolean isComplete(CaseLawResponseDto document) {
         return document != null
+                && !document.isSummaryUnavailable()
                 && (document.getSummary() != null
                 || (document.getWordCount() != null && document.getWordCount() <= minWordsForSummary));
     }

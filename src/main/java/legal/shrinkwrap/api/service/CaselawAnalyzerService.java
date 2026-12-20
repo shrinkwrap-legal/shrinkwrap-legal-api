@@ -6,6 +6,7 @@ import com.fasterxml.jackson.module.jsonSchema.jakarta.JsonSchemaGenerator;
 import com.fasterxml.jackson.module.jsonSchema.jakarta.types.ObjectSchema;
 import com.github.jknack.handlebars.Options;
 import com.github.jknack.handlebars.Template;
+import com.openai.errors.RateLimitException;
 import legal.shrinkwrap.api.adapter.ris.dto.RisCourt;
 import legal.shrinkwrap.api.dataset.CaseLawDataset;
 import legal.shrinkwrap.api.dto.CaselawSummaryCivilCase;
@@ -246,7 +247,12 @@ public class CaselawAnalyzerService {
             log.info("requesting summary " + (entity != null ? entity.getDocNumber() : "unknown ") + ", approx " + tokenEstimation + " token");
             Instant start = Instant.now();
             for (int j = 0; j < 2; j++) {
-                ChatResponse chatResponse = chatClient.prompt(p).call().chatResponse();
+                ChatResponse chatResponse;
+                try {
+                    chatResponse = chatClient.prompt(p).call().chatResponse();
+                } catch (RateLimitException e) {
+                    throw e;
+                }
 
                 //account for token estimation
                 if (j==0) {
