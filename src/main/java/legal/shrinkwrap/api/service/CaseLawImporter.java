@@ -56,6 +56,9 @@ public class CaseLawImporter {
      */
     public static final String UPDATE_CRON = "0 30 3 * * *";
 
+    //summaries from this model are created again once there are no new cases left
+    private static final String AI_MODEL_TO_REDO = "gpt-4o-mini";
+
     private final DocumentService documentService;
     private final RisSoapAdapter risSoapAdapter;
     private final CaseLawRepository caseLawRepository;
@@ -199,10 +202,25 @@ public class CaseLawImporter {
             return;
         }
 
-        final int maxParallel = 2;
-        final int pageSize = 100;
         //end of the daily time window, taken once so that a run reaching into the next day also stops
         final LocalDateTime deadline = LocalDateTime.of(LocalDate.now(), LocalTime.of(23, 50));
+
+        //new cases first; if limits allow, continue with the oldest cases that have an outdated summary
+        if (doSummariesForCases(courts, deadline, false)) {
+            doSummariesForCases(courts, deadline, true);
+        }
+    }
+
+    private List<CaseLawEntity> findCasesForSummary(long afterId, Collection<String> courts, boolean redo, Limit limit) {
+        return redo
+                ? caseLawRepository.findCaseLawWithSummaryByModelAfter(afterId, courts, AI_MODEL_TO_REDO, limit)
+                : caseLawRepository.findCaseLawWithoutSummaryAfter(afterId, courts, limit);
+    }
+
+    /** @return true if all cases were processed, false if the run was stopped before (limits, interrupted) */
+    private boolean doSummariesForCases(Collection<String> courts, LocalDateTime deadline, boolean redo) {
+        final int maxParallel = 2;
+        final int pageSize = 100;
         AtomicInteger createdSummaries = new AtomicInteger(0);
         AtomicInteger failedSummaries = new AtomicInteger(0);
 
@@ -221,7 +239,11 @@ public class CaseLawImporter {
 
             //if both conditions are met, then do summary
             try {
-                documentService.getDocumentForEntity(entity, false);
+                if (redo) {
+                    documentService.redoSummary(entity);
+                } else {
+                    documentService.getDocumentForEntity(entity, false);
+                }
                 createdSummaries.incrementAndGet();
             } catch (Exception e) {
                 //a single broken case must not stop the whole run
@@ -237,10 +259,10 @@ public class CaseLawImporter {
         //each page continues after the highest id of the previous one, so cases without a summary
         //afterwards (too short, failed) are not read again in this run
         long lastId = 0L;
-        List<CaseLawEntity> caseLaws = caseLawRepository.findCaseLawWithoutSummaryAfter(lastId, courts, Limit.of(pageSize));
+        List<CaseLawEntity> caseLaws = findCasesForSummary(lastId, courts, redo, Limit.of(pageSize));
 
-        log.info("Starting summary generation for courts {}, {} cases without summary, {} results per page",
-                courts, caseLawRepository.countCaseLawWithoutSummary(courts), pageSize);
+        log.info("Starting summary generation for courts {} (redo {}: {}), {} cases without summary, {} results per page",
+                courts, AI_MODEL_TO_REDO, redo, caseLawRepository.countCaseLawWithoutSummary(courts), pageSize);
 
         while (!shouldStop && !caseLaws.isEmpty()) {
             //execute at most maxParallel at once
@@ -291,11 +313,12 @@ public class CaseLawImporter {
             processedPages++;
 
             if (!shouldStop) {
-                caseLaws = caseLawRepository.findCaseLawWithoutSummaryAfter(lastId, courts, Limit.of(pageSize));
+                caseLaws = findCasesForSummary(lastId, courts, redo, Limit.of(pageSize));
             }
         }
 
         log.info("Summary generation finished, {} summaries created, {} failed, {} pages processed, {} cases without summary left",
                 createdSummaries.get(), failedSummaries.get(), processedPages, caseLawRepository.countCaseLawWithoutSummary(courts));
+        return !shouldStop;
     }
 }

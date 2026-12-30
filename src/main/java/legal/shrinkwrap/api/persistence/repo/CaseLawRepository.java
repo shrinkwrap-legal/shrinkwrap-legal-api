@@ -27,6 +27,10 @@ public interface CaseLawRepository  extends JpaRepository<CaseLawEntity, Long> {
     @Query("SELECT c FROM CaseLawEntity c WHERE c.id > :afterId and c.court in :courts and NOT EXISTS (SELECT a FROM CaseLawAnalysisEntity a WHERE a.caseLaw = c AND a.analysisType = 'summary') ORDER BY c.id")
     List<CaseLawEntity> findCaseLawWithoutSummaryAfter(long afterId, Collection<String> courts, Limit limit);
 
+    /** Like {@link #findCaseLawWithoutSummaryAfter}, but for cases whose current summary is from the given model, oldest first */
+    @Query("SELECT c FROM CaseLawEntity c WHERE c.id > :afterId and c.court in :courts and EXISTS (SELECT a FROM CaseLawAnalysisEntity a WHERE a.caseLaw = c AND a.analysisType = 'summary' AND a.aiModel = :aiModel) ORDER BY c.id")
+    List<CaseLawEntity> findCaseLawWithSummaryByModelAfter(long afterId, Collection<String> courts, String aiModel, Limit limit);
+
     @Query("SELECT count(c) FROM CaseLawEntity c WHERE NOT EXISTS (SELECT a FROM CaseLawAnalysisEntity a WHERE a.caseLaw = c AND a.analysisType = 'summary') and c.court in :courts")
     long countCaseLawWithoutSummary(Collection<String> courts);
 }

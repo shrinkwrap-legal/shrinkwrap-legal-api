@@ -18,6 +18,9 @@ public interface DocumentService {
 
     CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts);
 
+    /** Creates the summary of a decision again; the current one is kept as obsoleted, or stays if this fails. */
+    void redoSummary(CaseLawEntity caseLawEntity);
+
     CaseLawEntity downloadCaseLaw(CaseLawRequestDto requestDto);
 
     List<CaseLawResponseDto> findCaseLaw(String search, RisCourt court, LocalDate dateFrom, LocalDate dateTo);

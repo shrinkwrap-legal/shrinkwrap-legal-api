@@ -112,15 +112,20 @@ public class DocumentServiceImpl implements DocumentService {
             caseLawEntity = dbEntity.get();
         }
 
-        return getDocumentForEntity(caseLawEntity, requestDto.includePrompts() != null ? requestDto.includePrompts() : false, true);
+        return getDocumentForEntity(caseLawEntity, requestDto.includePrompts() != null ? requestDto.includePrompts() : false, true, false);
     }
 
     @Override
     public CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts) {
-        return getDocumentForEntity(caseLawEntity, includePrompts, false);
+        return getDocumentForEntity(caseLawEntity, includePrompts, false, false);
     }
 
-    private CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts, boolean placeholderOnRateLimit) {
+    @Override
+    public void redoSummary(CaseLawEntity caseLawEntity) {
+        getDocumentForEntity(caseLawEntity, false, false, true);
+    }
+
+    private CaseLawResponseDto getDocumentForEntity(CaseLawEntity caseLawEntity, boolean includePrompts, boolean placeholderOnRateLimit, boolean redoSummary) {
         CaseLawResponseDto ret = new CaseLawResponseDto();
         CaseLawMetadataDto metadata = new CaseLawMetadataDto();
         metadata.setUrl(caseLawEntity.getUrl());
@@ -176,7 +181,7 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         try {
-            if (summary.isEmpty() && ret.getWordCount() > minWordsForSummary &&
+            if ((summary.isEmpty() || redoSummary) && ret.getWordCount() > minWordsForSummary &&
                     (
                     caseLawEntity.getApplicationType().equalsIgnoreCase(RisCourt.Justiz.toString()) ||
                             caseLawEntity.getApplicationType().equalsIgnoreCase(RisCourt.VfGH.toString()) ||
@@ -200,7 +205,10 @@ public class DocumentServiceImpl implements DocumentService {
                 }
                 if (o != null) {
                     CaseLawAnalysisEntity analysisEntity = new CaseLawAnalysisEntity();
-                    if (identicalCaseLawEntity != null) {
+                    if (summary.isPresent()) {
+                        //redo: the new summary belongs to the same case as the one it replaces
+                        analysisEntity.setCaseLaw(summary.get().getCaseLaw());
+                    } else if (identicalCaseLawEntity != null) {
                         analysisEntity.setCaseLaw(identicalCaseLawEntity);
                     } else {
                         analysisEntity.setCaseLaw(caseLawEntity);
@@ -220,7 +228,12 @@ public class DocumentServiceImpl implements DocumentService {
                         throw new RuntimeException(e);
                     }
                     if (analysisEntity != null) {
-                        summary = Optional.of(caseLawAnalysisRepository.save(analysisEntity));
+                        if (redoSummary) {
+                            //also sets the current summary to obsoleted
+                            summary = Optional.of(caseLawAnalysisRepository.replaceSummary(analysisEntity));
+                        } else {
+                            summary = Optional.of(caseLawAnalysisRepository.save(analysisEntity));
+                        }
                     }
                 }
             }
